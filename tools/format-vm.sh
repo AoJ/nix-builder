@@ -64,6 +64,9 @@ while IFS= read -r p; do
   count=$((count + 1))
 done < "$fv_store_paths"
 info "staged $count store paths"
+# The runner's store reaches this VM through the build sandbox, where its root-owned files read
+# as another uid, and `cp -a` keeps that owner. A nix daemon owns every store path as root.
+run "own the store as root" chown -R -h 0:0 "$root/nix/store"
 
 # sqlite is endian-neutral: the RUNNER's nix registers the target-arch paths as data.
 unset NIX_REMOTE

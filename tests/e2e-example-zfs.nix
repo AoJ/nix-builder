@@ -15,6 +15,7 @@ let
       (import ./hosts/modules/e2e-result.nix { inherit record; })
       (import ./hosts/modules/marker.nix { inherit record; })
       (import ./hosts/modules/verify-slot.nix { inherit record; })
+      (import ./hosts/modules/store-owner.nix { inherit record; })
     ];
   };
 in
@@ -26,6 +27,7 @@ in
     expect = ''
       grep -q "E2E-BOOT-OK example-zfs" result
       grep -q "E2E-EXAMPLE-SLOT-MOUNTED" result
+      grep -q "E2E-STORE-ROOT-OWNED" result
       grep -q "E2E-KEY-EMPTY" result
     '';
   };

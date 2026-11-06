@@ -5,9 +5,12 @@
 # not let nixos-install hit ENOSPC after the format). Then the encrypted host's installer
 # is started UNPERSONALIZED — no pool passphrase ever delivered — and must refuse before
 # any wipe: without this gate the create fails only after the disk is already cleared.
-# Every run must end in INSTALL-FAILED with a poweroff, and the present disks must come
-# out byte-identical — refused means untouched. The remaining refusal, a declared disk
-# carrying the running system, has its own e2e (install-gate).
+# Every run must end in INSTALL-FAILED, and the present disks must come out byte-identical —
+# refused means untouched. Each run also proves one ending: the built default powers off; a
+# runtime segment's on-failure=reboot reboots; on-failure=return kexecs into the system the
+# segment staged, with the refusal on its command line (a kernel that panics straight away
+# stands in for that system). The remaining refusal, a declared disk carrying the running
+# system, has its own e2e (install-gate).
 { pkgs, compose, hosts }:
 
 let
@@ -33,8 +36,20 @@ in
     }
     prep_tree tree ${e.image-kexec-install.file}
     cmdline_e="$cmdline"
+    prep_tree tree-b ${e.image-kexec-install.file}
     prep_tree tree-z ${z.image-kexec-install.file}
     cmdline_z="$cmdline"
+
+    # The runtime segment a deploy appends: one ending, and for `return` a system to return to.
+    mkdir rt-reboot rt-return
+    echo reboot > rt-reboot/on-failure
+    echo return > rt-return/on-failure
+    mkdir rt-return/return
+    cp tree-z/kernel rt-return/return/kernel
+    echo "not an initramfs" > rt-return/return/initrd
+    echo "console=ttyS0 panic=-1" > rt-return/return/cmdline
+    sh tree-b/runtime-segment.sh append rt-reboot tree-b/initrd
+    sh tree-z/runtime-segment.sh append rt-return tree-z/initrd
 
     run_installer() {
       local tree="$1" append="$2" log="$3"
@@ -57,13 +72,15 @@ in
     echo "=== result:" >&2; cat result-a >&2
     grep -q "INSTALL-FAILED e2e-ext4-install" result-a
     ! grep -q "INSTALL-OK" result-a
+    grep -q "(ending: poweroff)" result-a
+    grep -q "reboot: Power down" gate-a.log
 
-    echo "== the declared disk is TOO SMALL for the closure: refuse, and touch nothing =="
+    echo "== the declared disk is TOO SMALL for the closure: refuse, touch nothing, reboot =="
     truncate -s 256M tiny.img
     cp tiny.img tiny.orig
     truncate -s 16M result-b.img
     mkfs.fat -n E2EOUT result-b.img > /dev/null
-    run_installer tree "$cmdline_e" gate-b.log \
+    run_installer tree-b "$cmdline_e" gate-b.log \
       -drive if=none,id=target,format=raw,file=tiny.img \
       -device virtio-blk-pci,drive=target,serial=target \
       -drive if=none,id=eout,format=raw,file=result-b.img \
@@ -72,9 +89,11 @@ in
     echo "=== result:" >&2; cat result-b >&2
     grep -q "INSTALL-FAILED e2e-ext4-install" result-b
     ! grep -q "INSTALL-OK" result-b
+    grep -q "(ending: reboot)" result-b
+    grep -q "reboot: Restarting system" gate-b.log
     cmp tiny.img tiny.orig
 
-    echo "== the encrypted host's passphrase was NOT delivered: refuse before any wipe =="
+    echo "== the encrypted host's passphrase was NOT delivered: refuse before any wipe, return =="
     truncate -s 8G target.img
     cp --sparse=always target.img target.orig
     truncate -s 16M result-c.img
@@ -88,6 +107,11 @@ in
     echo "=== result:" >&2; cat result-c >&2
     grep -q "INSTALL-FAILED e2e-zfs-enc" result-c
     ! grep -q "INSTALL-OK" result-c
+    grep -q "(ending: return)" result-c
+    refused="$(grep -ao 'nix-builder.install-refused=[A-Za-z0-9+/=]*' gate-c.log | head -n 1)"
+    [ -n "$refused" ] || { echo "the returned-to kernel carries no refusal" >&2; exit 1; }
+    echo "=== refusal handed back: ''${refused#*=}" >&2
+    printf '%s' "''${refused#*=}" | base64 -d | grep -q "never personalized"
     cmp target.img target.orig
 
     touch "$out"

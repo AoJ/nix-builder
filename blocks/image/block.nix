@@ -5,7 +5,10 @@ let
 
   esp = import ./parts/esp.nix { inherit pkgs lib tools; };
   iso = import ./parts/iso.nix { inherit pkgs lib; inherit (tools) storeFileName; };
-  netboot = import ./parts/netboot.nix { inherit pkgs lib; inherit (tools) ids storeFileName; };
+  netboot = import ./parts/netboot.nix {
+    inherit pkgs lib;
+    inherit (tools) ids storeFileName runtimeSegment;
+  };
 in
 {
   options = {

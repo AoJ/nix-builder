@@ -204,7 +204,8 @@ let
     (install {
       inherit (host) name system;
       inherit payload;
-      inherit (host.install) pool disks report encrypted completion;
+      inherit (host.install) pool disks report encrypted completion onFailure network
+        authorizedKeys;
       storage = host.variants.runtime.storage;
       machine = host.variants.runtime.machine;
       # No slot where the host carries no secrets: the installer builds no slot service and

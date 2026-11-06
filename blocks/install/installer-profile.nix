@@ -6,7 +6,8 @@
 # exactly where the host boots, and carries nothing the host did not claim to need.
 { name, kind, payload, pool, storage, encrypted, slotName, slotFiles
 , rootMode, isoLabel, slotFace, disks, report, machine, actionInstall, completion, handover
-, netbootFace, isoFace, storeLabel, installSlot }:
+, netbootFace, isoFace, storeLabel, installSlot, onFailure, network, authorizedKeys
+, installTouched, runtimeSegment, runtimeDir }:
 
 { pkgs, lib, modulesPath, ... }:
 let
@@ -51,25 +52,111 @@ let
     reboot = "systemctl reboot";
     poweroff = "systemctl poweroff";
   }.${completion};
+
+  # Only the netboot face carries an initramfs a deploy can append to.
+  hasRuntime = rootMode == "memory" && isoLabel == null;
+
+  # The ending of a refused or failed install: the built default, or the runtime segment's
+  # `on-failure` for this run; `return` only while the system the deploy staged is still the
+  # one on the disks, which ends the moment the action marks its first write.
+  endingScript = pkgs.writeShellScript "${name}-installer-ending" ''
+    set -euo pipefail
+    ${reportFn}
+    ending=${onFailure}
+    if [ -f ${runtimeDir}/on-failure ]; then
+      want="$(cat ${runtimeDir}/on-failure)"
+      case "$want" in
+        poweroff | reboot | stay | return) ending="$want" ;;
+        *) report_line "installer: on-failure '$want' is not an ending; keeping $ending" ;;
+      esac
+    fi
+    if [ "$ending" = return ] && [ -e ${installTouched} ]; then
+      report_line "installer: a declared disk was already written; nothing to return to, staying"
+      ending=stay
+    elif [ "$ending" = return ] && [ ! -f ${runtimeDir}/return/kernel ]; then
+      report_line "installer: no system was staged to return to; staying"
+      ending=stay
+    fi
+    echo "$ending"
+  '';
+
+  # Back into the staged system, with the refusal on its command line: the parameter has a dot,
+  # so the kernel keeps it out of init's arguments and the environment, and the deploy reads
+  # it back from /proc/cmdline.
+  returnScript = pkgs.writeShellScript "${name}-installer-return" ''
+    set -euo pipefail
+    r=${runtimeDir}/return
+    params="$(cat "$r/cmdline")"
+    refused="$(printf '%s' "$1" | head -c 600 | base64 -w0)"
+    kexec --load "$r/kernel" --initrd="$r/initrd" \
+      --command-line="$params nix-builder.install-refused=$refused"
+    kexec -e
+  '';
 in
 {
   imports = [
     (modulesPath + "/profiles/minimal.nix")
   ] ++ lib.optional (rootMode == "memory")
-    (if isoLabel != null then isoFace { label = isoLabel; } else netbootFace);
+    (if isoLabel != null then isoFace { label = isoLabel; } else netbootFace)
+    ++ lib.optional (network != null) network;
 
   system.stateVersion = "26.05";
   boot.loader.grub.enable = false;
-  boot.kernelParams = [ "console=ttyS0" ];
+  boot.kernelParams = map (c: "console=${c}") machine.consoles;
   boot.kernelPackages = machine.kernelPackages;
   boot.initrd.availableKernelModules = machine.initrdAvailableKernelModules;
   boot.initrd.kernelModules = machine.initrdKernelModules;
   boot.kernelModules = machine.kernelModules ++ [ "vfat" ];
   hardware.firmware = machine.firmware;
-  networking.useDHCP = false;
+  networking.useDHCP = lib.mkIf (network == null) false;
   networking.hostName = "${name}-installer";
   nix.enable = false;
   users.allowNoPasswordLogin = true;
+
+  services.openssh = lib.mkIf (authorizedKeys != [ ]) {
+    enable = true;
+    settings = {
+      PasswordAuthentication = false;
+      KbdInteractiveAuthentication = false;
+      PermitRootLogin = "prohibit-password";
+    };
+  };
+  users.users.root.openssh.authorizedKeys.keys = authorizedKeys;
+
+  # The runtime segment, out of the initramfs that switch-root discards. Directories only:
+  # the slot hand-over takes the top-level files.
+  boot.initrd.systemd.services.installer-runtime = lib.mkIf hasRuntime {
+    description = "hand the deploy's runtime segment over to the real root";
+    wantedBy = [ "initrd.target" ];
+    before = [ "initrd-switch-root.service" ];
+    after = [ "sysroot.mount" "sysroot-run.mount" ];
+    unitConfig = {
+      DefaultDependencies = false;
+      RequiresMountsFor = [ "/sysroot/run" ];
+      ConditionPathIsDirectory = "/${runtimeSegment}";
+    };
+    serviceConfig.Type = "oneshot";
+    script = ''
+      set -eu
+      mkdir -m 0700 /sysroot${runtimeDir}
+      cp -a /${runtimeSegment}/. /sysroot${runtimeDir}/
+    '';
+  };
+
+  # A root password for this run only: the segment carries its hash, nothing else has one.
+  systemd.services.installer-access = lib.mkIf hasRuntime {
+    wantedBy = [ "multi-user.target" ];
+    before = [ "getty-pre.target" "sshd.service" ];
+    wants = [ "getty-pre.target" ];
+    unitConfig.ConditionPathExists = "${runtimeDir}/root.hash";
+    serviceConfig.Type = "oneshot";
+    path = [ pkgs.shadow pkgs.coreutils ];
+    script = ''
+      set -euo pipefail
+      hash="$(cat ${runtimeDir}/root.hash)"
+      printf 'root:%s\n' "$hash" | chpasswd -e
+    '';
+  };
 
   # If the install wedges, the machine resets rather than hanging forever on a console-less
   # box — and the timer stays armed ACROSS the final reboot, so the installed system must
@@ -145,11 +232,9 @@ in
       StandardOutput = "journal+console";
       StandardError = "journal+console";
     };
-    path = [ actionInstall pkgs.systemd ]
-      ++ lib.optional (completion == "kexec") pkgs.kexec-tools;
-    # A refused or failed install must terminate the machine, visibly: a report line and a
-    # poweroff, so a headless box does not sit wedged and a reboot cannot masquerade as
-    # success. Booting this artifact IS the intent — nothing asks a second time, because an
+    path = [ actionInstall pkgs.systemd pkgs.kexec-tools ];
+    # A refused or failed install ends visibly: a report line naming the ending, then the
+    # ending (onFailure, endingScript), so a reboot or a return cannot masquerade as success. Booting this artifact IS the intent — nothing asks a second time, because an
     # install replaces what is on the declared disks by definition, and anything else would
     # leave a machine that is half of two systems.
     script = ''
@@ -159,8 +244,16 @@ in
       # fatal is on the console (journal+console), but an e2e reads the witness, and a flake that
       # only shows on CI has to name the failing step there or it cannot be fixed without a repro.
       fail() {
-        report_line "INSTALL-FAILED ${name}: ''${reason:-see console}"
-        systemctl poweroff
+        ending="$(${endingScript})"
+        report_line "INSTALL-FAILED ${name}: ''${reason:-see console} (ending: $ending)"
+        case "$ending" in
+          poweroff | reboot) systemctl "$ending" ;;
+          return)
+            ${returnScript} "''${reason:-see console}" \
+              || report_line "installer: the return kexec failed; staying"
+            ;;
+          stay) ;;
+        esac
         exit 1
       }
       reason=""

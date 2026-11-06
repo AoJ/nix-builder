@@ -57,6 +57,9 @@ let
         report = install.report or null;
         payload = install.payload or null;
         completion = install.completion or "reboot";
+        onFailure = install.onFailure or "poweroff";
+        network = install.network or null;
+        authorizedKeys = install.authorizedKeys or [ ];
       };
     in
     {

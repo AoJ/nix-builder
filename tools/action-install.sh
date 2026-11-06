@@ -244,6 +244,7 @@ teardown() {
 info "action-install starting: $kind delivery, storage=$storage${pool:+ pool=$pool}" \
   "slot=$slot_name"
 capability_gate
+: > "$install_touched"
 if [ "$kind" = image ]; then
   write_image
   place_slot

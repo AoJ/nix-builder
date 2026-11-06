@@ -45,6 +45,7 @@ in
     # installer and a host's keylocation all name the same path — never a bash literal that
     # could drift from paths.installSlot.
     text = "install_slot=${lib.escapeShellArg constants.installSlot}\n"
+      + "install_touched=${lib.escapeShellArg constants.installTouched}\n"
       + builtins.readFile ./action-install.sh;
   };
   # The read-only store mechanism (overlay + register-nix-paths) and the two runtime faces
@@ -61,5 +62,6 @@ in
   # agree on, kept in ONE place so the two cannot drift. diskLabels are the assembly disk's
   # partition labels; storeFileName / installSlot are re-exported for the blocks that stamp
   # or read them.
-  inherit (constants) diskLabels storeFileName installSlot;
+  inherit (constants) diskLabels storeFileName installSlot installTouched runtimeSegment
+    runtimeDir;
 }

@@ -5,6 +5,7 @@
 # is what keeps the arm builder out of the image path.
 nixos:
 let
+  inherit (nixos.pkgs) lib;
   toplevel = nixos.config.system.build.toplevel;
   efiArch = nixos.pkgs.stdenv.hostPlatform.efiArch;
 in
@@ -27,5 +28,11 @@ in
     # hardware.firmware merges its definitions into ONE aggregated package (the option's
     # apply), so the extracted value is that package, re-listed for the consumer side.
     firmware = [ nixos.config.hardware.firmware ];
+    consoles =
+      let
+        given = map (lib.removePrefix "console=")
+          (lib.filter (lib.hasPrefix "console=") nixos.config.boot.kernelParams);
+      in
+      if given == [ ] then [ "ttyS0" ] else given;
   };
 }

@@ -176,7 +176,7 @@ appliance — each gated by the suite, so the reference cannot drift from the co
 | `pkgs`, `host` | **yes** | the nixpkgs, and your evaluated NixOS system |
 | `slotName` | only if the host declares secrets | a host with no secrets builds no slot and names none; declaring secrets without it is refused by name (never defaulted — it must match the layout's partition) |
 | `secrets` | no (default `{ }`) | what goes in the slot |
-| `install` | no (default `{ }`) | only the `-install` endpoints read it |
+| `install` | no (default `{ }`) | only the `-install` endpoints read it: `completion`, `onFailure` (`poweroff` / `reboot` / `stay` / `return`), `network` (a NixOS module), `authorizedKeys`, `report`, … — `lib.hostRecord` lists them |
 | `name` | no (default `networking.hostName`) | names the artifacts |
 
 **Read from the configuration — you state normal NixOS, nothing extra:** the storage

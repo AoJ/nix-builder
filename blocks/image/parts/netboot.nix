@@ -4,7 +4,7 @@
 # nixpkgs name /nix-store.squashfs — the netboot face mounts it from there. A declared slot
 # is RESERVED as a marker segment, so personalize can refuse a tree whose image never
 # declared one.
-{ pkgs, lib, ids, storeFileName }:
+{ pkgs, lib, ids, storeFileName, runtimeSegment }:
 
 { name, kernel, initrd, kernelParams, storeImg, slotName ? null }:
 
@@ -55,13 +55,28 @@ pkgs.runCommand "${name}-netboot" { nativeBuildInputs = [ pkgs.coreutils ]; }
     append_aligned ${storeSeg}
     ${lib.optionalString (slotName != null) "append_aligned ${slotSeg}"}
 
+    # kexec.sh [--return SYSTEM]: a `runtime/` directory beside it rides along as one more
+    # initrd segment (runtime-segment.sh), and --return first stages SYSTEM into it as the
+    # system an installer goes back to when it refuses.
+    cp ${./runtime-segment.sh} "$out/runtime-segment.sh"
     cat > "$out/kexec.sh" <<SH
     #!/bin/sh
+    set -eu
     here="\$(dirname "\$0")"
+    if [ "\''${1:-}" = --return ]; then
+      [ "\$#" -eq 2 ] || { echo "kexec.sh: --return needs the system to return to" >&2; exit 64; }
+      sh "\$here/runtime-segment.sh" stage-return "\$here/${runtimeSegment}" "\$2"
+    elif [ "\$#" -ne 0 ]; then
+      echo "usage: kexec.sh [--return SYSTEM]" >&2
+      exit 64
+    fi
+    if [ -d "\$here/${runtimeSegment}" ]; then
+      sh "\$here/runtime-segment.sh" append "\$here/${runtimeSegment}" "\$here/initrd"
+    fi
     kexec -l "\$here/kernel" --initrd="\$here/initrd" --command-line=${lib.escapeShellArg params}
     kexec -e
     SH
-    chmod +x "$out/kexec.sh"
+    chmod +x "$out/kexec.sh" "$out/runtime-segment.sh"
 
     cat > "$out/boot.ipxe" <<IPXE
     #!ipxe

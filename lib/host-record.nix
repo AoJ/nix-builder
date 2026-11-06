@@ -30,6 +30,14 @@ let
         description = "Includes the machine's watchdog driver, if it has one.";
       };
       firmware = mkOption { type = types.listOf types.package; default = [ ]; };
+      consoles = mkOption {
+        type = types.listOf types.str;
+        default = [ "ttyS0" ];
+        description = ''
+          The kernel consoles the host boots with (`console=` values, the last one primary).
+          The installer prints and offers a login on the same ones.
+        '';
+      };
     };
   };
 
@@ -258,6 +266,33 @@ in
             type = types.nullOr types.str;
             default = null;
             description = "An executable the installer calls with one line per milestone.";
+          };
+          onFailure = mkOption {
+            type = types.enum [ "poweroff" "reboot" "stay" "return" ];
+            default = "poweroff";
+            description = ''
+              How the installer ends a refused or failed install. `return` kexecs back into
+              the system the installer was kexec'd from, when the deploy staged it and the
+              disks were not touched yet, and stays otherwise. A runtime segment may name
+              another ending for one run.
+            '';
+          };
+          network = mkOption {
+            type = types.nullOr types.deferredModule;
+            default = null;
+            description = ''
+              The installer's network, as a NixOS module the caller writes (usually the
+              host's own addressing). Null: the installer has no network.
+            '';
+          };
+          authorizedKeys = mkOption {
+            type = types.listOf types.str;
+            default = [ ];
+            description = ''
+              Keys that may log in to the installer as root over ssh. Empty: no sshd. These
+              are the installer's, never the host's: an installer must not answer the
+              credentials of the system it replaces.
+            '';
           };
         };
       };

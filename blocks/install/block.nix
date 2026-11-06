@@ -62,6 +62,31 @@ in
       '';
     };
 
+    onFailure = mkOption {
+      type = types.enum [ "poweroff" "reboot" "stay" "return" ];
+      default = "poweroff";
+      description = ''
+        How the machine leaves a refused or failed install. `poweroff` stops it; `reboot`
+        goes through firmware; `stay` leaves the installer running, for someone on its
+        console or ssh; `return` kexecs back into the system a runtime segment staged as
+        `return/` (kexec.sh --return), which only exists while no declared disk was touched —
+        otherwise it stays. The runtime segment's `on-failure` file names another ending
+        for one run.
+      '';
+    };
+
+    network = mkOption {
+      type = types.nullOr types.deferredModule;
+      default = null;
+      description = "The installer's network as a NixOS module; null leaves it without one.";
+    };
+
+    authorizedKeys = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      description = "Keys that may ssh into the installer as root; empty runs no sshd.";
+    };
+
     pool = mkOption {
       type = types.str;
       default = "";
@@ -81,6 +106,11 @@ in
           initrdKernelModules = mkOption { type = types.listOf types.str; };
           kernelModules = mkOption { type = types.listOf types.str; };
           firmware = mkOption { type = types.listOf types.package; };
+          consoles = mkOption {
+            type = types.listOf types.str;
+            default = [ "ttyS0" ];
+            description = "The kernel consoles (`console=` values, last primary) the installer prints and logs in on.";
+          };
         };
       };
       description = "The target machine as the host declares it — the installer boots exactly where the host boots.";
@@ -211,13 +241,13 @@ in
         modules = [
           (import ./installer-profile.nix {
             inherit (config) name pool storage rootMode isoLabel slotFace disks report
-              machine slotName slotFiles completion;
+              machine slotName slotFiles completion onFailure network authorizedKeys;
             inherit encrypted payload handover;
             kind = p.kind;
             actionInstall = tools.actionInstall { inherit (config) storage; };
             inherit (tools) netbootFace isoFace;
             storeLabel = tools.diskLabels.store;
-            inherit (tools) installSlot;
+            inherit (tools) installSlot installTouched runtimeSegment runtimeDir;
           })
         ];
       };

@@ -430,6 +430,25 @@ is the installed system rather than the installer a second time. Going through f
 stopping and waiting for someone to pull that stick, stay available for machines that need
 them.
 
+How the machine leaves a REFUSED or failed install is a choice too (`onFailure`): stop it
+(`poweroff`, the default), go through firmware (`reboot`), keep the installer up for someone on
+its console or ssh (`stay`), or kexec back into the system it was kexec'd from (`return`). A
+return is only offered while that system is still the one on the disks: the act marks the moment
+it passes its gate, before its first write, and from then on `return` stays instead. The system
+returned to is not the block's to know: the netboot tree's `kexec.sh --return SYSTEM` stages its
+kernel, initrd (with its initrd secrets appended, as its boot loader does) and command line, and
+the refusal goes back to it as `nix-builder.install-refused=<base64>` on that command line.
+
+What one installer RUN needs and no build may carry goes in a RUNTIME segment: the files of a
+`runtime/` directory beside `kexec.sh`, which it appends to the initrd as one more cpio segment
+(`runtime-segment.sh`, POSIX sh and coreutils, since it runs on whatever the machine runs). The
+installer's stage 1 moves it to `/run/installer-runtime`. It may name another ending for the run
+(`on-failure`) and a root password for the run (`root.hash`, a crypt hash; without one, root has
+no password). The installer prints and logs in on the host's own consoles (its `console=`
+parameters); `network` is a NixOS module the caller writes (none: no network) and
+`authorizedKeys` the keys its sshd takes (none: no sshd). Those keys are the installer's: an
+installer that answered the credentials of the system it replaces could be taken for it.
+
 The block's installer OS is a minimal system of the block's own whose one service runs the
 action against the block's inputs: the install script, when a host states one, creates the
 target's storage and mounts it, `disks` names what the act clears, `storage` selects the

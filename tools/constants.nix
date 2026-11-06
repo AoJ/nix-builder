@@ -12,6 +12,17 @@
   # hosts as builder.lib.paths.installSlot.
   installSlot = "/run/slot";
 
+  # The mark the install action leaves once it is past its capability gate, about to write
+  # the first byte to a declared disk: the installer reads it to know whether the system that
+  # ran before it is still there to return to.
+  installTouched = "/run/action-install.touched";
+
+  # The RUNTIME segment: files a deploy hands one installer run, never built into a store
+  # path. The netboot tree's kexec.sh packs `runtime/` beside it into an extra initrd segment
+  # at /runtime, and the installer's stage 1 moves it to runtimeDir (root's alone).
+  runtimeSegment = "runtime";
+  runtimeDir = "/run/installer-runtime";
+
   # The nixpkgs name the store squashfs rides under inside an initrd / iso: the image writes
   # it there, the netboot and iso faces mount it from there. Shared with nixpkgs' own units.
   storeFileName = "nix-store.squashfs";

@@ -66,6 +66,13 @@ let
     fileSystems."/" = { device = "none"; fsType = "tmpfs"; };
   }];
 
+  # A host that states its consoles; every other host here states none.
+  consoleHost = evalHost [{
+    networking.hostName = "derived-consoles";
+    fileSystems."/" = { device = "none"; fsType = "tmpfs"; };
+    boot.kernelParams = [ "quiet" "console=tty0" "console=ttyAMA0,115200" ];
+  }];
+
   unknownHost = evalHost [{
     networking.hostName = "derived-xfs";
     fileSystems."/" = { device = "/dev/sda1"; fsType = "xfs"; };
@@ -111,6 +118,23 @@ assert lib.assertMsg
 assert lib.assertMsg
   ((record memoryHost { }).variants.runtime.rootMode == "memory")
   "the same fact drives the root mode";
+
+assert lib.assertMsg
+  ((record consoleHost { }).variants.runtime.machine.consoles == [ "tty0" "ttyAMA0,115200" ])
+  "the installer's consoles are the host's console= parameters, in their order";
+assert lib.assertMsg
+  ((record memoryHost { }).variants.runtime.machine.consoles == [ "ttyS0" ])
+  "a host that states no console gets ttyS0";
+
+assert lib.assertMsg
+  ((record diskoHost { }).install.onFailure == "poweroff")
+  "an install that names no ending powers off";
+assert lib.assertMsg
+  ((record diskoHost { install.onFailure = "return"; }).install.onFailure == "return")
+  "the ending a host names reaches the record";
+assert lib.assertMsg
+  ((record diskoHost { }).install.network == null && (record diskoHost { }).install.authorizedKeys == [ ])
+  "an install that names no network and no keys gets neither";
 
 assert lib.assertMsg (refused (record unknownHost { }).variants.runtime.storage)
   "an unrecognised root filesystem is refused, never guessed at";

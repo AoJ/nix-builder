@@ -38,6 +38,17 @@ let
   handedEncrypted = install (base // {
     encrypted = true;
   });
+  # Every knob of how an installer ends and who reaches it, set away from its default at once;
+  # `handed` is the same installer with all of them left alone.
+  fixtureKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureInstallerKeyNotARealOne0000000000 e2e";
+  handedOpen = install (base // {
+    rootMode = "memory";
+    slotFace = tools.slotFace { format = "kexec"; name = "secrets"; };
+    onFailure = "stay";
+    authorizedKeys = [ fixtureKey ];
+    network = { networking.useDHCP = true; };
+    machine = base.machine // { consoles = [ "tty0" "ttyAMA0,115200" ]; };
+  });
 
   refused = args: !(builtins.tryEval (install (base // args)).system.toplevel.drvPath).success;
 
@@ -83,6 +94,8 @@ assert lib.assertMsg (refused { storage = "ext4"; encrypted = true; })
   "L3: encryption outside the zfs layout must be refused at eval";
 assert lib.assertMsg (refused { slotName = "Bad Name"; })
   "a slot name outside the naming rule must be refused at eval";
+assert lib.assertMsg (refused { onFailure = "explode"; })
+  "an ending outside poweroff/reboot/stay/return must be refused at eval";
 
 assert lib.assertMsg (builtins.elem fixtureImage handedImage.system.storePaths)
   "an image delivery must CARRY the image it writes";
@@ -126,6 +139,38 @@ pkgs.runCommand "test-install"
 
     echo "== the installer's own slot is taken over for the action =="
     [ -e ${handed.system.toplevel}/etc/systemd/system/slot.service ]
+
+    echo "== left alone: it powers off, prints on ttyS0, has no network, no sshd, no root password =="
+    ending_of() {
+      local unit starter
+      unit="$1/etc/systemd/system/action-install.service"
+      starter="$(grep -oP 'ExecStart=\K\S+' "$unit")"
+      grep -oP '/nix/store/\S+-installer-ending' "$starter" | head -n 1
+    }
+    plain=${handed.system.toplevel}
+    open=${handedOpen.system.toplevel}
+    grep -qx 'ending=poweroff' "$(ending_of "$plain")"
+    grep -qw 'console=ttyS0' "$plain/kernel-params"
+    [ ! -e "$plain/etc/systemd/system/sshd.service" ]
+    [ ! -e "$plain/etc/systemd/system/dhcpcd.service" ]
+    [ ! -e "$plain/etc/systemd/system/installer-access.service" ]
+
+    echo "== each knob set: its ending, its consoles in order, DHCP, sshd on its keys alone =="
+    grep -qx 'ending=stay' "$(ending_of "$open")"
+    grep -q 'console=tty0 console=ttyAMA0,115200' "$open/kernel-params"
+    ! grep -qw 'console=ttyS0' "$open/kernel-params"
+    [ -e "$open/etc/systemd/system/dhcpcd.service" ]
+    [ -e "$open/etc/systemd/system/sshd.service" ]
+    grep -qxF '${fixtureKey}' "$open/etc/ssh/authorized_keys.d/root"
+    sshd_config="$open/etc/ssh/sshd_config"
+    grep -qx 'PasswordAuthentication no' "$sshd_config"
+    grep -qx 'KbdInteractiveAuthentication no' "$sshd_config"
+    grep -qx 'PermitRootLogin prohibit-password' "$sshd_config"
+    echo "== the run's root password is set from the runtime segment, before any login =="
+    access="$open/etc/systemd/system/installer-access.service"
+    grep -q 'ConditionPathExists=${tools.runtimeDir}/root.hash' "$access"
+    grep -q 'Before=.*getty-pre.target' "$access"
+    grep -q 'Before=.*sshd.service' "$access"
 
     echo "== packed as an ordinary image, the artifact carries the carried closure =="
     root_off="$(jq -r '.[] | select(.label=="nixos") | .startByte' ${packed.layout})"

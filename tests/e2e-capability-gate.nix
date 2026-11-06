@@ -1,15 +1,16 @@
 # The capability gate's refusals, each proven by pulling the ground away: the
-# ext4-install host's netboot installer is started once with NO target disk at all (the
-# declared disk is absent — the gate must refuse, not let disko fail mid-format), and once
-# with a target far too small for the carried closure (the gate must refuse on capacity,
-# not let nixos-install hit ENOSPC after the format). Then the encrypted host's installer
+# ext4-install host's netboot installer, personalized so the slot check passes, is started
+# once with NO target disk at all (the declared disk is absent — the gate must refuse, not
+# let disko fail mid-format), and once with a target far too small for the carried closure
+# (the gate must refuse on capacity, not let nixos-install hit ENOSPC after the format). Then the encrypted host's installer
 # is started UNPERSONALIZED — no pool passphrase ever delivered — and must refuse before
 # any wipe: without this gate the create fails only after the disk is already cleared.
 # Every run must end in INSTALL-FAILED, and the present disks must come out byte-identical —
 # refused means untouched. Each run also proves one ending: the built default powers off; a
 # runtime segment's on-failure=reboot reboots; on-failure=return kexecs into the system the
 # segment staged, with the refusal on its command line (a kernel that panics straight away
-# stands in for that system). The remaining refusal, a declared disk carrying the running
+# stands in for that system); an on-failure that names no ending keeps the built default and
+# says so. The remaining refusal, a declared disk carrying the running
 # system, has its own e2e (install-gate).
 { pkgs, compose, hosts }:
 
@@ -37,18 +38,23 @@ in
     prep_tree tree ${e.image-kexec-install.file}
     cmdline_e="$cmdline"
     prep_tree tree-b ${e.image-kexec-install.file}
+    prep_tree tree-d ${e.image-kexec-install.file}
     prep_tree tree-z ${z.image-kexec-install.file}
     cmdline_z="$cmdline"
+    ${lib.getExe e.image-personalize-kexec.run} "$PWD/tree"
+    ${lib.getExe e.image-personalize-kexec.run} "$PWD/tree-b"
 
     # The runtime segment a deploy appends: one ending, and for `return` a system to return to.
-    mkdir rt-reboot rt-return
+    mkdir rt-reboot rt-return rt-bogus
     echo reboot > rt-reboot/on-failure
+    echo explode > rt-bogus/on-failure
     echo return > rt-return/on-failure
     mkdir rt-return/return
     cp tree-z/kernel rt-return/return/kernel
     echo "not an initramfs" > rt-return/return/initrd
     echo "console=ttyS0 panic=-1" > rt-return/return/cmdline
     sh tree-b/runtime-segment.sh append rt-reboot tree-b/initrd
+    sh tree-d/runtime-segment.sh append rt-bogus tree-d/initrd
     sh tree-z/runtime-segment.sh append rt-return tree-z/initrd
 
     run_installer() {
@@ -72,6 +78,7 @@ in
     echo "=== result:" >&2; cat result-a >&2
     grep -q "INSTALL-FAILED e2e-ext4-install" result-a
     ! grep -q "INSTALL-OK" result-a
+    grep -q "declared disk /dev/disk/by-id/virtio-target is absent" result-a
     grep -q "(ending: poweroff)" result-a
     grep -q "reboot: Power down" gate-a.log
 
@@ -89,6 +96,7 @@ in
     echo "=== result:" >&2; cat result-b >&2
     grep -q "INSTALL-FAILED e2e-ext4-install" result-b
     ! grep -q "INSTALL-OK" result-b
+    grep -q "the carried closure needs" result-b
     grep -q "(ending: reboot)" result-b
     grep -q "reboot: Restarting system" gate-b.log
     cmp tiny.img tiny.orig
@@ -113,6 +121,18 @@ in
     echo "=== refusal handed back: ''${refused#*=}" >&2
     printf '%s' "''${refused#*=}" | base64 -d | grep -q "never personalized"
     cmp target.img target.orig
+
+    echo "== an on-failure that names no ending: the built default, and a line saying so =="
+    truncate -s 16M result-d.img
+    mkfs.fat -n E2EOUT result-d.img > /dev/null
+    run_installer tree-d "$cmdline_e" gate-d.log \
+      -drive if=none,id=eout,format=raw,file=result-d.img \
+      -device virtio-blk-pci,drive=eout,serial=e2eout
+    mcopy -i result-d.img ::/log result-d 2>/dev/null || touch result-d
+    echo "=== result:" >&2; cat result-d >&2
+    grep -q "installer: on-failure 'explode' is not an ending; keeping poweroff" result-d
+    grep -q "(ending: poweroff)" result-d
+    grep -q "reboot: Power down" gate-d.log
 
     touch "$out"
   ''

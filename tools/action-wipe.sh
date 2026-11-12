@@ -51,6 +51,9 @@ fi
 if command -v mdadm > /dev/null 2>&1; then
   best_effort "stop md arrays" mdadm --stop --scan
 fi
+# An installer's udev activates every volume group it finds, the replaced system's too; an
+# active logical volume holds its partition, so the new table could not be read back.
+best_effort "deactivate lvm volume groups" vgchange -an
 
 # THE GATE, after the holder release and before the first destructive byte: a disk that
 # still has mounts now is the one the running system lives on — refuse it. Standalone

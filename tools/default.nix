@@ -22,7 +22,7 @@ let
   # target storage is zfs — an ext4 installer carries neither.
   actionWipe = { storage, pkgs }: bashToolFor pkgs {
     name = "action-wipe";
-    runtimeInputs = (with pkgs; [ util-linux gptfdisk parted mdadm coreutils systemd ])
+    runtimeInputs = (with pkgs; [ util-linux gptfdisk parted mdadm lvm2 coreutils systemd ])
       ++ lib.optional (storage == "zfs") pkgs.zfs;
     text = builtins.readFile ./action-wipe.sh;
   };
@@ -41,7 +41,7 @@ in
   actionInstall = { storage, pkgs }: bashToolFor pkgs {
     name = "action-install";
     runtimeInputs = (with pkgs; [
-      nix util-linux e2fsprogs dosfstools nixos-install-tools coreutils gawk gptfdisk zstd
+      nix util-linux e2fsprogs dosfstools nixos-install-tools coreutils gawk gptfdisk zstd systemd
     ]) ++ [ (actionWipe { inherit storage pkgs; }) ]
       ++ lib.optional (storage == "zfs") pkgs.zfs;
     # Where the slot is laid out is the ONE published constant, baked in so the action, the

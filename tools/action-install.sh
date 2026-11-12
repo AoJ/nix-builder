@@ -90,6 +90,14 @@ capability_gate() {
     [ -e "$install_slot$want" ] || fatal "the slot carries no $want — this installer was" \
       "never personalized; refusing before any wipe"
   done < "$slot_files"
+  # A disk behind a driver udev loads as a module (virtio_scsi on OCI) appears seconds after
+  # this unit starts: the gate waits for it before judging it, and a disk that never comes is
+  # refused below as absent.
+  for disk in "${disks[@]}"; do
+    if ! timeout 90 udevadm wait --settle --timeout=60 "$disk"; then
+      info "declared disk $disk did not appear within 60s"
+    fi
+  done
   for disk in "${disks[@]}"; do
     dev=$(readlink -f "$disk") || fatal "cannot resolve declared disk $disk"
     [ -b "$dev" ] || fatal "declared disk $disk is absent — refusing before any format"

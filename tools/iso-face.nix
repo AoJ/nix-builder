@@ -3,9 +3,9 @@
 # squashfs inside the medium (the shared roStore). Entries use nixpkgs' image-media
 # priority (60), so the face overrides a host's disk declarations without a fight — L1 as a
 # priority. Shared by the live-iso variant and the iso-rooted installer.
-{ pkgs, storeFileName, registrationPath }:
+{ storeFileName, registrationPath }:
 { label }:
-{ lib, config, ... }@args:
+{ lib, config, pkgs, ... }@args:
 
 let
   media = lib.mkOverride 60;

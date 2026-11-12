@@ -8,7 +8,7 @@
 # that partition never restates the label the image chose, and the two cannot drift. A
 # consumer whose store lives elsewhere passes `device` explicitly.
 { roStore, storeLabel, device ? "/dev/disk/by-partlabel/${storeLabel}" }:
-{ lib, config, ... }@args:
+{ lib, config, pkgs, ... }@args:
 lib.mkMerge [
   (roStore args {
     inherit device;

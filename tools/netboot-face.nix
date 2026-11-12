@@ -3,8 +3,8 @@
 # roStore), and the initrd-slot HAND-OVER — initramfs contents are discarded at switch-root,
 # so stage 1 copying the appended slot files to /run/initrd-slot IS the netboot slot's
 # runtime face. Shared by the live-netboot variant and the memory-rooted installer.
-{ pkgs, storeFileName, registrationPath }:
-{ lib, config, ... }@args:
+{ storeFileName, registrationPath }:
+{ lib, config, pkgs, ... }@args:
 
 let
   media = lib.mkOverride 60;

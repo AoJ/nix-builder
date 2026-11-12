@@ -55,8 +55,8 @@ in
   # built on it. A face is a nixos module, and the mechanism belongs to whoever declares the
   # read-only store — so it lives here once and every consumer imports it.
   roStore = import ./ro-store.nix { inherit registrationPath; };
-  netbootFace = import ./netboot-face.nix { inherit pkgs storeFileName registrationPath; };
-  isoFace = import ./iso-face.nix { inherit pkgs storeFileName registrationPath; };
+  netbootFace = import ./netboot-face.nix { inherit storeFileName registrationPath; };
+  isoFace = import ./iso-face.nix { inherit storeFileName registrationPath; };
   # Where a slot lives per format — the ONE source the image builds from and the installer
   # reads from. (The marker restates it on purpose, to gate drift; see marker.nix.)
   slotFace = import ./slot-face.nix;

@@ -6,14 +6,14 @@
 # The overlay is not optional: nix-store --load-db creates /nix/store/.links, so a bare
 # read-only mount at /nix/store fails ("Read-only file system") and the DB stays empty. A
 # writable upper is what nixpkgs' own live media always use.
-{ pkgs, registrationPath }:
+{ registrationPath }:
 
 # lower : { device; fsType; options ? []; sysrootPrefixed ? false; priority ? 60; }
 #
 # priority: null for a host's OWN runtime store (a plain declaration), 60 (nixpkgs'
 # image-media priority) for a LIVE face layered over a host that already has one — so the
 # face's medium wins over the runtime partition instead of colliding with it.
-{ lib, config, ... }@args:
+{ lib, config, pkgs, ... }@args:
 lower:
 
 let

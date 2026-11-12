@@ -9,7 +9,7 @@
 
 let
   media = lib.mkOverride 60;
-  roStore = import ./ro-store.nix { inherit pkgs registrationPath; };
+  roStore = import ./ro-store.nix { inherit registrationPath; };
 in
 lib.mkMerge [
   (roStore args {

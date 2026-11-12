@@ -244,7 +244,7 @@ in
               machine slotName slotFiles completion onFailure network authorizedKeys;
             inherit encrypted payload handover;
             kind = p.kind;
-            actionInstall = tools.actionInstall { inherit (config) storage; };
+            actionInstallFor = target: tools.actionInstall { inherit (config) storage; pkgs = target; };
             inherit (tools) netbootFace isoFace;
             storeLabel = tools.diskLabels.store;
             inherit (tools) installSlot installTouched runtimeSegment runtimeDir;

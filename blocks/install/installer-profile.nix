@@ -5,12 +5,13 @@
 # (iso). Its hardware support is the HOST's declaration (the machine record) — it boots
 # exactly where the host boots, and carries nothing the host did not claim to need.
 { name, kind, payload, pool, storage, encrypted, slotName, slotFiles
-, rootMode, isoLabel, slotFace, disks, report, machine, actionInstall, completion, handover
+, rootMode, isoLabel, slotFace, disks, report, machine, actionInstallFor, completion, handover
 , netbootFace, isoFace, storeLabel, installSlot, onFailure, network, authorizedKeys
 , installTouched, runtimeSegment, runtimeDir }:
 
 { pkgs, lib, modulesPath, ... }:
 let
+  actionInstall = actionInstallFor pkgs;
   reportFn =
     if report == null
     then "report_line() { :; }"

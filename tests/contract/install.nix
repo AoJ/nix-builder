@@ -50,6 +50,17 @@ let
     machine = base.machine // { consoles = [ "tty0" "ttyAMA0,115200" ]; };
   });
 
+  # An installer for another architecture than the runner's, assembled on the runner: what
+  # runs inside it must be built for it. Only its derivations are looked at, so nothing for
+  # that architecture is ever built here.
+  pkgsArm = import pkgs.path { system = "aarch64-linux"; };
+  handedArm = install (base // {
+    system = "aarch64-linux";
+    rootMode = "memory";
+    slotFace = tools.slotFace { format = "kexec"; name = "secrets"; };
+    machine = base.machine // { kernelPackages = pkgsArm.linuxPackages; };
+  });
+
   refused = args: !(builtins.tryEval (install (base // args)).system.toplevel.drvPath).success;
 
   # The other delivery: a finished disk, written as it is. What it holds is not this
@@ -171,6 +182,21 @@ pkgs.runCommand "test-install"
     grep -q 'ConditionPathExists=${tools.runtimeDir}/root.hash' "$access"
     grep -q 'Before=.*getty-pre.target' "$access"
     grep -q 'Before=.*sshd.service' "$access"
+
+    echo "== an aarch64 installer assembled here runs aarch64 tools, not this runner's =="
+    # The installer's derivation closure (its .drv files, not its outputs) is in this sandbox.
+    : ${builtins.unsafeDiscardOutputDependency handedArm.system.toplevel.drvPath}
+    arch_of() {
+      grep -oE '"(x86_64|aarch64)-linux"' "$1" | head -n 1
+    }
+    for tool in action-install action-wipe unit-script-register-nix-paths-start; do
+      mapfile -t drvs < <(find /nix/store -maxdepth 1 -name "*-$tool.drv")
+      [ "''${#drvs[@]}" -ge 1 ] || { echo "no $tool in the aarch64 installer" >&2; exit 1; }
+      for drv in "''${drvs[@]}"; do
+        got="$(arch_of "$drv")"
+        [ "$got" = '"aarch64-linux"' ] || { echo "$drv is built for $got" >&2; exit 1; }
+      done
+    done
 
     echo "== packed as an ordinary image, the artifact carries the carried closure =="
     root_off="$(jq -r '.[] | select(.label=="nixos") | .startByte' ${packed.layout})"

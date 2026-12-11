@@ -109,6 +109,10 @@ in
   boot.initrd.kernelModules = machine.initrdKernelModules;
   boot.kernelModules = machine.kernelModules ++ [ "vfat" ];
   hardware.firmware = machine.firmware;
+  # machine.firmware is the host's aggregated package: symlinks into the packages it joined,
+  # compressed already if the host compresses. Compressing it again relinks to files that do not
+  # exist and fails the broken-symlink check.
+  hardware.firmwareCompression = "none";
   networking.useDHCP = lib.mkIf (network == null) false;
   networking.hostName = "${name}-installer";
   nix.enable = false;

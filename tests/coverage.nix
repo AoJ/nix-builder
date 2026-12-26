@@ -45,6 +45,7 @@ let
     "image-install" = [ ];
     zfs = [ ];
     "zfs-enc" = [ "image-raw" "image-qcow2" ];
+    "zfs-mirror" = [ "image-raw" "image-qcow2" ];
   };
 
   table = {
@@ -115,6 +116,28 @@ let
       closure-live = "eval-only";
     };
     "zfs-enc" = {
+      image-raw = "hole";
+      image-qcow2 = "hole";
+      image-iso = "eval-only";
+      image-kexec = "eval-only";
+      image-ipxe = "eval-only";
+      image-raw-install = "eval-only";
+      image-qcow2-install = "eval-only";
+      image-iso-install = "eval-only";
+      image-kexec-install = "booted";
+      image-ipxe-install = "eval-only";
+      image-raw-install-inmemory = "eval-only";
+      image-qcow2-install-inmemory = "eval-only";
+      image-secrets-vfat = "eval-only";
+      image-secrets-iso = "eval-only";
+      image-secrets-json = "eval-only";
+      image-personalize = "eval-only";
+      image-personalize-iso = "eval-only";
+      image-personalize-kexec = "booted";
+      closure = "eval-only";
+      closure-live = "eval-only";
+    };
+    "zfs-mirror" = {
       image-raw = "hole";
       image-qcow2 = "hole";
       image-iso = "eval-only";

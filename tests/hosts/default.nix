@@ -59,6 +59,21 @@ let
       ''${reportBin} "E2E-POOL-ENCRYPTION $(zfs get -H -o value encryption ${zfsPool})"'';
   };
 
+  # The same encrypted pool as a MIRROR over two disks: each carries ESP, slot and pool.
+  targetDevice2 = "/dev/disk/by-id/virtio-target2";
+  zfsMirrorLayout = (import ../../lib/api.nix).diskLayoutZfs {
+    devices = [ targetDevice targetDevice2 ];
+    mode = "mirror";
+    inherit slotName slotMount espLabel;
+    pool = zfsPool;
+    encryption = {
+      keyInstall = "${installSlot}/pool.pass";
+      keyBoot = poolKeyInitrd;
+    };
+    poolPostCreate =
+      ''${reportBin} "E2E-POOL-LAYOUT $(zpool list -H -v -o name ${zfsPool} | awk 'NR==2 { print $1 }')"'';
+  };
+
   noSecrets = {
     delivery = [ ];
     files = [ ];
@@ -180,6 +195,43 @@ in
       };
       boot.initrd.secrets.${poolKeyInitrd} = "${slotMount}/pool.pass";
     } ];
+    storage = "zfs";
+    secrets = withSecrets // {
+      files = withSecrets.files ++ [{
+        target = "/pool.pass";
+        content.file = "${fixture}/pool.pass";
+      }];
+    };
+    inherit slotName;
+    diskoInstall = true;
+    installOverrides = { pool = zfsPool; encrypted = true; };
+  };
+
+  # The encrypted host on a mirror. The host keeps its second ESP a copy of the first: the
+  # template partitions both, keeping them equal is the host's (as fileSystems are).
+  zfs-mirror = mk {
+    name = "e2e-zfs-mirror";
+    modules = [ (import ./modules/disk-zfs.nix { pool = zfsPool; inherit espLabel; }) diskoModule zfsMirrorLayout ({ pkgs, ... }: {
+      networking.hostId = lib.mkForce "5eedf00d";
+      fileSystems."/boot".options = [ "nofail" ];
+      fileSystems."/boot-1" = {
+        device = "/dev/disk/by-partlabel/${espLabel}-1";
+        fsType = "vfat";
+        options = [ "nofail" ];
+      };
+      boot.loader.systemd-boot.extraInstallCommands = ''
+        set -euo pipefail
+        if ${pkgs.util-linux}/bin/mountpoint -q /boot-1; then
+          ${pkgs.rsync}/bin/rsync -rt --delete /boot/ /boot-1/
+        fi
+      '';
+      fileSystems.${slotMount} = {
+        device = "/dev/disk/by-partlabel/${slotName}";
+        fsType = "vfat";
+        options = [ "ro" "umask=0077" ];
+      };
+      boot.initrd.secrets.${poolKeyInitrd} = "${slotMount}/pool.pass";
+    }) ];
     storage = "zfs";
     secrets = withSecrets // {
       files = withSecrets.files ++ [{

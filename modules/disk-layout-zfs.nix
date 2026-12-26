@@ -1,6 +1,7 @@
-# The zfs disk layout TEMPLATE: GPT on one disk — an ESP at /boot, a vfat SLOT partition,
-# and the rest one pool with a legacy-mounted root dataset. Imported in the host's own
-# configuration alongside disko's module, and overridden there like any other option.
+# The zfs disk layout TEMPLATE: GPT on one disk (or on each disk of a mirror) — an ESP at
+# /boot, a vfat SLOT partition, and the rest one pool with a legacy-mounted root dataset.
+# Imported in the host's own configuration alongside disko's module, and overridden there like
+# any other option.
 #
 # Two things it feeds, both from ONE declaration: the install runs disko's own create
 # script through it, and the format-VM formats a runtime disk image from the same layout
@@ -23,12 +24,29 @@
 # be a second source of that truth — exactly how a host silently drifts into formatting
 # storage it then cannot find. espSize/slotSize default because they are standalone sizes
 # with no counterpart to drift against.
-{ device, slotName ? null, pool, espLabel, espSize ? "512M", slotSize ? "8M"
-, encryption ? null, poolPostCreate ? "", slotMount ? null }:
+#
+# A MIRROR is `devices = [ a b … ]` with `mode = "mirror"`: every disk carries the same partitions,
+# so any one of them boots. Disk 0 is `main`, disk i is `main<i>`; its ESP is `<espLabel>-<i>`
+# (mounted at create time at /boot-<i>), its pool partition `zfs-<i>`, and its slot keeps the
+# slot's own name, so the initrd's by-partlabel lookup finds whichever copy survived.
+{ device ? null, devices ? [ device ], mode ? "", slotName ? null, pool, espLabel
+, espSize ? "512M", slotSize ? "8M", encryption ? null, poolPostCreate ? "", slotMount ? null }:
 { lib, ... }:
-{
-  disko.enableConfig = false;
-  disko.devices.disk.main = {
+let
+  refuse = why: throw "diskLayoutZfs: ${why}";
+  checkedDevices =
+    if !(lib.elem mode [ "" "mirror" ]) then refuse "mode must be \"\" or \"mirror\", got ${mode}"
+    else if devices == [ ] || lib.elem null devices then refuse "names no disk"
+    else if mode == "" && lib.length devices != 1 then
+      refuse "names ${toString (lib.length devices)} disks and no mode; a pool over several is a mirror"
+    else if mode == "mirror" && lib.length devices < 2 then refuse "a mirror needs two disks or more"
+    else devices;
+  diskName = i: if i == 0 then "main" else "main${toString i}";
+  mirrored = mode == "mirror";
+  slotPath = device:
+    if lib.hasPrefix "/dev/disk/by-id/" device then "${device}-part2"
+    else refuse "a mirror's disks are named by /dev/disk/by-id/, got ${device}";
+  disk = i: device: {
     type = "disk";
     inherit device;
     content = {
@@ -42,13 +60,17 @@
           priority = 1;
           size = espSize;
           type = "EF00";
-          label = espLabel;
-          content = { type = "filesystem"; format = "vfat"; mountpoint = "/boot"; };
+          label = if i == 0 then espLabel else "${espLabel}-${toString i}";
+          content = {
+            type = "filesystem";
+            format = "vfat";
+            mountpoint = if i == 0 then "/boot" else "/boot-${toString i}";
+          };
         };
         zfs = {
           priority = 3;
           size = "100%";
-          label = "zfs";
+          label = if i == 0 then "zfs" else "zfs-${toString i}";
           content = { type = "zfs"; inherit pool; };
         };
       } // lib.optionalAttrs (slotName != null) {
@@ -61,14 +83,25 @@
           # the pool passphrase into the initrd from a file on the mounted slot, so it must
           # be in place before that step. Null leaves the slot unmounted — personalize
           # fills it, the running system mounts it on demand.
+          # Only disk 0's copy is mounted: the install places every copy itself.
           content = { type = "filesystem"; format = "vfat"; }
-            // lib.optionalAttrs (slotMount != null) { mountpoint = slotMount; };
+            // lib.optionalAttrs (slotMount != null && i == 0) { mountpoint = slotMount; };
+        } // lib.optionalAttrs mirrored {
+          # Every copy has the slot's name, so disko must not find it by its label: it is
+          # addressed on its own disk (the ESP is partition 1, the slot 2).
+          device = slotPath device;
         };
       };
     };
   };
+in
+{
+  disko.enableConfig = false;
+  disko.devices.disk = lib.listToAttrs
+    (lib.imap0 (i: d: lib.nameValuePair (diskName i) (disk i d)) checkedDevices);
   disko.devices.zpool.${pool} = {
     type = "zpool";
+    inherit mode;
     options.ashift = "12";
     rootFsOptions = {
       compression = "on";

@@ -181,12 +181,15 @@ wipe_and_create() {
   run "create $storage" "$create"
 }
 
-# The target's slot: the partition the host's layout named, found among the DECLARED disks
-# so a same-named partition on the installer's own medium cannot be mistaken for it. The
-# files go in as they came; this runs before nixos-install, so anything the installed
-# system builds from them (an initrd secret, say) sees them already in place.
+# The target's slots: every partition the host's layout named so, found among the DECLARED
+# disks so a same-named partition on the installer's own medium cannot be mistaken for one. A
+# mirrored layout carries a slot on each disk, and each gets the same files, so the installed
+# system finds its secrets on whichever disk survives. The files go in as they came; this runs
+# before nixos-install, so anything the installed system builds from them (an initrd secret,
+# say) sees them already in place.
 place_slot() {
-  local disk dev part label target="" mnt="" own=no sc=0
+  local disk dev part label sc=0
+  local -a targets=()
   if [ -z "$slot_name" ]; then
     info "this host declares no slot -> the target gets none"
     return 0
@@ -202,29 +205,33 @@ place_slot() {
       label=$(timeout 30 lsblk -nlo PARTLABEL --nodeps "$part") || sc=$?
       [ "$sc" = 0 ] || continue
       [ "$label" = "$slot_name" ] || continue
-      target=$part
-      break
+      targets+=("$part")
     done < <(timeout 30 lsblk -npo PATH "$dev" | tail -n +2)
-    [ -z "$target" ] || break
   done
-  [ -n "$target" ] || fatal "the target declares no partition named $slot_name," \
+  [ "${#targets[@]}" -gt 0 ] || fatal "the target declares no partition named $slot_name," \
     "so the installed system would have no slot to read its secrets from"
+  for part in "${targets[@]}"; do
+    place_slot_on "$part"
+  done
+}
 
-  # A host whose storage scripts already mounted its slot under /mnt keeps that mount:
-  # anything the install itself builds from the slot — an initrd secret, say — reads it
-  # through the host's own path, and a second mount of the same partition would hide the
-  # files from exactly the step that needs them. findmnt exits nonzero when nothing is
-  # mounted, which is a normal answer here and must not end the script through errexit.
-  sc=0
+# place_slot_on <partition>
+# A host whose storage scripts already mounted its slot under /mnt keeps that mount: anything
+# the install itself builds from the slot — an initrd secret, say — reads it through the host's
+# own path, and a second mount of the same partition would hide the files from exactly the step
+# that needs them. findmnt exits nonzero when nothing is mounted, which is a normal answer here
+# and must not end the script through errexit.
+place_slot_on() {
+  local target=$1 mnt="" own=no sc=0
   mnt=$(timeout 30 findmnt -nro TARGET --first-only --source "$target") || sc=$?
   if [ "$sc" != 0 ] || [ -z "$mnt" ]; then
     own=yes
     mnt=$(mktemp -d)
     add_cleanup "rmdir '$mnt' 2> /dev/null || true"
-    run "mount the target's slot" timeout 60 mount "$target" "$mnt"
+    run "mount the target's slot $target" timeout 60 mount "$target" "$mnt"
   fi
   cp -a "$install_slot/." "$mnt/"
-  [ "$own" = no ] || run "unmount the target's slot" timeout 60 umount "$mnt"
+  [ "$own" = no ] || run "unmount the target's slot $target" timeout 60 umount "$mnt"
   info "slot placed on $target at $mnt"
 }
 

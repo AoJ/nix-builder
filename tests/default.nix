@@ -35,6 +35,7 @@ let
     install-cycle = import ./e2e-install-cycle.nix { inherit pkgs compose hosts; };
     deploy-install = import ./e2e-deploy-install.nix { inherit pkgs compose hosts; };
     install-encrypted = import ./e2e-install-encrypted.nix { inherit pkgs compose hosts; };
+    install-mirror = import ./e2e-install-mirror.nix { inherit pkgs compose hosts; };
     iso-install = import ./e2e-iso-install.nix { inherit pkgs compose hosts; };
     ext4-install = import ./e2e-ext4-install.nix { inherit pkgs compose hosts; };
     self-reinstall = import ./e2e-self-reinstall.nix { inherit pkgs compose hosts; };

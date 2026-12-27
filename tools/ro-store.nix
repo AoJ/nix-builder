@@ -13,13 +13,12 @@
 # priority: null for a host's OWN runtime store (a plain declaration), 60 (nixpkgs'
 # image-media priority) for a LIVE face layered over a host that already has one — so the
 # face's medium wins over the runtime partition instead of colliding with it.
-{ lib, config, pkgs, ... }@args:
+{ lib, pkgs, ... }:
 lower:
 
 let
   media = if (lower.priority or 60) == null then (x: x) else lib.mkOverride (lower.priority or 60);
-  sysroot = lib.optionalString config.boot.initrd.systemd.enable "/sysroot";
-  dev = if lower.sysrootPrefixed or false then "${sysroot}${lower.device}" else lower.device;
+  dev = if lower.sysrootPrefixed or false then "/sysroot${lower.device}" else lower.device;
 in
 {
   fileSystems."/nix/.ro-store" = media {

@@ -123,6 +123,18 @@ in
               name=os.path.basename(tree).split("-", 1)[1],
           )
 
+      # The prompt does not end a line and the driver matches whole lines only: the next newline
+      # sent is what completes it.
+      def wait_for_login_prompt(m):
+          for _ in range(60):
+              m.send_console("\n")
+              try:
+                  m.wait_for_console_text("e2e-ext4-install-installer login:", timeout=10)
+                  return
+              except Exception:
+                  pass
+          raise Exception("no login prompt")
+
       with subtest("stay: the installer stays up, open to this run's password and its own key"):
           key = os.path.join(os.getcwd(), "installer-key")
           shutil.copyfile("${./fixtures/installer-ssh-key}", key)
@@ -161,8 +173,7 @@ in
               capture_output=True, text=True, timeout=60,
           )
           assert r.returncode != 0, "sshd took the console password"
-          m.send_console("\n")
-          m.wait_for_console_text("e2e-ext4-install-installer login:", timeout=600)
+          wait_for_login_prompt(m)
 
           # Neither "Password:" nor the shell's prompt ends a line, so the driver cannot wait
           # for them, and login drops what was typed ahead. Only a shell that ran the command
@@ -192,8 +203,7 @@ in
           m.start()
           m.wait_for_console_text(r"e2e-report: installer: no system was staged to return to; staying", timeout=600)
           m.wait_for_console_text(r"e2e-report: INSTALL-FAILED e2e-ext4-install: .*\(ending: stay\)", timeout=600)
-          m.send_console("\n")
-          m.wait_for_console_text("e2e-ext4-install-installer login:", timeout=600)
+          wait_for_login_prompt(m)
           m.crash()
 
       with subtest("return after the first write stays, and the staged system is not kexec'd"):
@@ -207,8 +217,7 @@ in
           m.wait_for_console_text(r"e2e: the create fails on purpose", timeout=600)
           m.wait_for_console_text(r"e2e-report: installer: a declared disk was already written; nothing to return to, staying", timeout=600)
           m.wait_for_console_text(r"e2e-report: INSTALL-FAILED e2e-ext4-install: .*\(ending: stay\)", timeout=600)
-          m.send_console("\n")
-          m.wait_for_console_text("e2e-ext4-install-installer login:", timeout=600)
+          wait_for_login_prompt(m)
           assert "nix-builder.install-refused=" not in m.get_console_log()
           m.crash()
 

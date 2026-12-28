@@ -85,7 +85,6 @@ in
 
     nodes.machine = { pkgs, lib, ... }: {
       virtualisation.memorySize = 4096;
-      boot.initrd.systemd.enable = true;
       # As on a machine whose boot loader appends initrd secrets: qemu-vm otherwise bakes them
       # into the initrd it boots, and the first boot would have the secret already.
       boot.loader.supportsInitrdSecrets = lib.mkOverride 5 true;

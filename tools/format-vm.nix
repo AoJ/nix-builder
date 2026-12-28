@@ -96,7 +96,8 @@ let
       "9p" "9pnet_virtio" "virtiofs" "virtio_pci" "virtio_blk" "virtio_balloon" "virtio_rng"
       "ext4" "vfat" "nls_cp437" "nls_iso8859_1"
     ] ++ lib.optional needsZfs "zfs";
-    kernel = pkgs.aggregateModules ([ kernelPackages.kernel ]
+    kernel = kernelPackages.kernel;
+    kernelModules = pkgs.aggregateModules ([ kernelPackages.kernel ]
       ++ lib.optional (kernelPackages.kernel ? modules) kernelPackages.kernel.modules
       ++ lib.optional needsZfs kernelPackages.${pkgs.zfs.kernelModuleAttribute});
   };
